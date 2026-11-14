@@ -1,21 +1,27 @@
 package com.sovereign.board.ui
 
+import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.LayoutDirection
 import com.sovereign.SovereignEngine
 import kotlinx.coroutines.Dispatchers
@@ -42,10 +48,18 @@ data class AgentItem(val key: String, val title: String, val description: String
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SovereignMainScreen() {
-    var apiKey by remember { mutableStateOf("") }
-    var scenario by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val prefs = remember { context.getSharedPreferences("sovereign_prefs", Context.MODE_PRIVATE) }
+    val clipboardManager = LocalClipboardManager.current
+
+    var apiKey by remember { mutableStateOf(prefs.getString("api_key", "") ?: "") }
+    var scenario by remember { mutableStateOf(prefs.getString("scenario", "") ?: "") }
     var statusMessage by remember { mutableStateOf("") }
     var activeInfoAgent by remember { mutableStateOf<AgentItem?>(null) }
+    var boardResult by remember { mutableStateOf<String?>(null) }
+    var isLoading by remember { mutableStateOf(false) }
+    var copyStatus by remember { mutableStateOf("") }
+
     val coroutineScope = rememberCoroutineScope()
 
     val agents = listOf(
@@ -119,6 +133,12 @@ fun SovereignMainScreen() {
 
     val selectedAgents = remember { mutableStateMapOf<String, Boolean>().apply { agents.forEach { put(it.key, false) } } }
 
+    fun applyPreset(keys: List<String>) {
+        agents.forEach { agent ->
+            selectedAgents[agent.key] = keys.contains(agent.key)
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -134,7 +154,10 @@ fun SovereignMainScreen() {
 
         OutlinedTextField(
             value = apiKey,
-            onValueChange = { apiKey = it },
+            onValueChange = {
+                apiKey = it
+                prefs.edit().putString("api_key", it).apply()
+            },
             label = { Text("מפתח Gemini API") },
             textStyle = TextStyle(textAlign = TextAlign.Right),
             modifier = Modifier.fillMaxWidth(),
@@ -143,13 +166,62 @@ fun SovereignMainScreen() {
 
         OutlinedTextField(
             value = scenario,
-            onValueChange = { scenario = it },
+            onValueChange = {
+                scenario = it
+                prefs.edit().putString("scenario", it).apply()
+            },
             label = { Text("התרחיש או הדילמה האסטרטגית") },
             textStyle = TextStyle(textAlign = TextAlign.Right),
             modifier = Modifier
                 .fillMaxWidth()
                 .height(100.dp)
         )
+
+        Text(
+            text = "קומבינציות אסטרטגיות מהירות:",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.primary,
+            textAlign = TextAlign.Right,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            InputChip(
+                selected = false,
+                onClick = { applyPreset(listOf("04_suntzu", "06_hannibal", "07_subutai", "09_scipio")) },
+                label = { Text("🛡️ אסטרטגיה ותמרון") }
+            )
+            InputChip(
+                selected = false,
+                onClick = { applyPreset(listOf("01_machiavellian", "02_stoic", "11_chairman")) },
+                label = { Text("⚖️ כוח וריאליזם") }
+            )
+            InputChip(
+                selected = false,
+                onClick = { applyPreset(listOf("03_shadow", "08_belisarius", "10_devil_advocate")) },
+                label = { Text("⚠️ משברים וקיצון") }
+            )
+            InputChip(
+                selected = false,
+                onClick = { applyPreset(listOf("05_caesar", "04_suntzu", "11_chairman")) },
+                label = { Text("⚡ טריו מבצעי") }
+            )
+            InputChip(
+                selected = false,
+                onClick = { applyPreset(agents.map { it.key }) },
+                label = { Text("🔥 מועצה מלאה") }
+            )
+            InputChip(
+                selected = false,
+                onClick = { applyPreset(emptyList()) },
+                label = { Text("❌ נקה הכל") }
+            )
+        }
 
         Text(
             text = "בחר את חברי המועצה לדיון:",
@@ -165,7 +237,7 @@ fun SovereignMainScreen() {
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             items(agents) { agent ->
-                val isSelected = selectedAgents[agent.key] ?: true
+                val isSelected = selectedAgents[agent.key] ?: false
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
@@ -176,7 +248,6 @@ fun SovereignMainScreen() {
                             .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // 1. תיבת הסימון מופיעה ראשונה (מימין)
                         Checkbox(
                             checked = isSelected,
                             onCheckedChange = { selectedAgents[agent.key] = it }
@@ -184,7 +255,6 @@ fun SovereignMainScreen() {
 
                         Spacer(modifier = Modifier.width(8.dp))
 
-                        // 2. הטקסטים תופסים את מרכז השורה ומיושרים לימין
                         Column(
                             modifier = Modifier.weight(1f)
                         ) {
@@ -205,7 +275,6 @@ fun SovereignMainScreen() {
 
                         Spacer(modifier = Modifier.width(8.dp))
 
-                        // 3. סימן הקריאה מופיע אחרון (משמאל)
                         IconButton(onClick = { activeInfoAgent = agent }) {
                             Icon(
                                 Icons.Default.Info,
@@ -233,19 +302,31 @@ fun SovereignMainScreen() {
                     statusMessage = "נא להזין מפתח API ותרחיש."
                     return@Button
                 }
+
+                val selectedKeys = selectedAgents.filter { it.value }.keys.toList()
+                if (selectedKeys.isEmpty()) {
+                    statusMessage = "נא לבחור לפחות סוכן אחד או קומבינציה."
+                    return@Button
+                }
+
+                isLoading = true
                 statusMessage = "מפעיל את מועצת הריבון..."
                 coroutineScope.launch(Dispatchers.IO) {
                     try {
-                        SovereignEngine.runBoard(apiKey)
-                        statusMessage = "הדיון הסתיים ונשמר בהצלחה!"
+                        val result = SovereignEngine.runBoard(scenario, selectedKeys, apiKey)
+                        boardResult = result
+                        statusMessage = "הדיון הסתיים והוורדיקט הופק בהצלחה!"
                     } catch (e: Exception) {
                         statusMessage = "שגיאה בריצה: ${e.message}"
+                    } finally {
+                        isLoading = false
                     }
                 }
             },
+            enabled = !isLoading,
             modifier = Modifier.fillMaxWidth()
         ) {
-            Text("הפעַל את מועצת הריבון")
+            Text(if (isLoading) "המועצה דנה כעת... (נא להמתין)" else "הפעַל את מועצת הריבון")
         }
     }
 
@@ -279,6 +360,71 @@ fun SovereignMainScreen() {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+        )
+    }
+
+    // חלון תוצאת יו"ר המועצה (הוורדיקט והדיון המלא כולל כפתור העתקה)
+    if (boardResult != null) {
+        AlertDialog(
+            onDismissRequest = { boardResult = null },
+            confirmButton = {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    TextButton(onClick = {
+                        clipboardManager.setText(AnnotatedString(boardResult!!))
+                        copyStatus = "הועתק ללוח בהצלחה!"
+                    }) {
+                        Text("📋 העתק ללוח")
+                    }
+
+                    TextButton(onClick = {
+                        boardResult = null
+                        copyStatus = ""
+                    }) {
+                        Text("סגור")
+                    }
+                }
+            },
+            title = {
+                Column {
+                    Text(
+                        text = "וורדיקט יו\"ר המועצה (בוקס למרכז המסה)",
+                        textAlign = TextAlign.Right,
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    if (copyStatus.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = copyStatus,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            textAlign = TextAlign.Right
+                        )
+                    }
+                }
+            },
+            text = {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 450.dp)
+                ) {
+                    LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        item {
+                            Text(
+                                text = boardResult!!,
+                                textAlign = TextAlign.Right,
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                        }
+                    }
                 }
             }
         )

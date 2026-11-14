@@ -51,29 +51,36 @@ public class GeminiClient {
 
     private static String extractTextFromJson(String json) {
         try {
-            int textKeyIdx = json.indexOf("\"text\": \"");
-            if (textKeyIdx == -1) return json;
+            String searchKey = "\"text\":\"";
+            int idx = json.indexOf(searchKey);
+            if (idx == -1) {
+                searchKey = "\"text\": \"";
+                idx = json.indexOf(searchKey);
+            }
+            if (idx == -1) return json;
 
-            int startIndex = textKeyIdx + 9;
+            int startIndex = idx + searchKey.length();
             StringBuilder decoded = new StringBuilder();
             boolean escaped = false;
+
             for (int i = startIndex; i < json.length(); i++) {
                 char c = json.charAt(i);
                 if (escaped) {
                     if (c == 'n') decoded.append('\n');
                     else if (c == 't') decoded.append('\t');
+                    else if (c == 'r') decoded.append('\r');
                     else if (c == '\"') decoded.append('\"');
                     else if (c == '\\') decoded.append('\\');
-                    else decoded.append(c);
+                    else {
+                        decoded.append('\\');
+                        decoded.append(c);
+                    }
                     escaped = false;
                 } else if (c == '\\') {
                     escaped = true;
-                } else if (c == '"' && json.charAt(i - 1) != '\\') {
-                    if (json.substring(i).contains("candidates")) {
-                        decoded.append(c);
-                    } else {
-                        break;
-                    }
+                } else if (c == '"') {
+                    // הגעה לסוף מחרוזת ה-text ב-JSON מבלי לגלוש למטא-דאטה
+                    break;
                 } else {
                     decoded.append(c);
                 }

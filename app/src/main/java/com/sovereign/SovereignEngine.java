@@ -1,66 +1,77 @@
 package com.sovereign;
 
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
-import java.nio.file.Path;
-import java.nio.file.Paths;
-import java.util.LinkedHashMap;
-import java.util.Map;
+import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
 public class SovereignEngine {
 
-    public static void runBoard(String apiKey) {
+    /**
+     * מריץ את מועצת הריבון בצורה אדברסרית מואצת (אופציה 3):
+     * 1. ריצה מקבילית מהירה של הסוכנים הנבחרים.
+     * 2. שילוב פרקליט השטן (אם נבחר).
+     * 3. סינתזה אדברסרית אכזרית של יו"ר המועצה הנותנת בוקס למרכז המסה.
+     */
+    public static String runBoard(String scenario, List<String> selectedKeys, String apiKey) {
         try {
-            Path scenarioPath = Paths.get("src/main/resources/scenarios/active_scenario.txt");
-            if (!Files.exists(scenarioPath)) {
-                System.out.println("⚠️ שגיאה: קובץ התרחיש לא נמצא בכתובת: " + scenarioPath);
-                return;
+            if (scenario == null || scenario.isBlank()) {
+                return "⚠️ שגיאה: התרחיש חייב להיות מלא.";
             }
-            byte[] scenarioBytes = Files.readAllBytes(scenarioPath);
-            String scenario = new String(scenarioBytes, StandardCharsets.UTF_8);
-            System.out.println("🎯 התרחיש הוטען בהצלחה. מפעיל את מועצת הריבון בהרצה מקבילית (Parallel Execution)...\n");
+            if (selectedKeys == null || selectedKeys.isEmpty()) {
+                return "⚠️ שגיאה: לא נבחרו סוכנים לדיון. אנא סמן סוכנים או בחר קומבינציה מהירה.";
+            }
 
             Map<String, String> personas = PersonaLoader.loadPersonas();
+            if (personas == null || personas.isEmpty()) {
+                return "⚠️ שגיאה: לא ניתן לטעון את פרופילי הסוכנים (PersonaLoader).";
+            }
 
             StringBuilder fullSessionLog = new StringBuilder();
             fullSessionLog.append("=== פרוטוקול מועצת הריבון (Sovereign Board) ===\n\n");
             fullSessionLog.append("【התרחיש המרכזי】\n").append(scenario).append("\n\n----------------------------------------\n\n");
 
-            String[] coreAgents = {
-                    "01_machiavellian", "02_stoic", "03_shadow",
-                    "04_suntzu", "05_caesar", "06_hannibal",
-                    "07_subutai", "08_belisarius", "09_scipio"
-            };
+            // הפרדה בין סוכני הדיון הרגילים לבין פרקליט השטן ויו"ר המועצה
+            List<String> debateAgentKeys = new ArrayList<>();
+            boolean hasDevil = false;
+            boolean hasChairman = false;
 
-            // יצירת Thread Pool ייעודי לריצה מקבילית מהירה של הסוכנים
-            ExecutorService executor = Executors.newFixedThreadPool(coreAgents.length);
+            for (String key : selectedKeys) {
+                if (key.equals("10_devil_advocate")) {
+                    hasDevil = true;
+                } else if (key.equals("11_chairman")) {
+                    hasChairman = true;
+                } else {
+                    debateAgentKeys.add(key);
+                }
+            }
+
+            // יצירת Thread Pool ייעודי לריצה מקבילית מהירה של הסוכנים הנבחרים
+            int threadCount = Math.max(1, debateAgentKeys.size());
+            ExecutorService executor = Executors.newFixedThreadPool(threadCount);
             Map<String, CompletableFuture<String>> futures = new LinkedHashMap<>();
 
-            System.out.println("⏳ שולח את כל הסוכנים לניתוח מקבילי בו-זמנית...");
+            System.out.println("⏳ שולח את " + debateAgentKeys.size() + " הסוכנים הנבחרים לניתוח מקבילי...");
             long startTime = System.currentTimeMillis();
 
-            for (String agentKey : coreAgents) {
+            for (String agentKey : debateAgentKeys) {
                 String personaPrompt = personas.get(agentKey);
                 if (personaPrompt == null) continue;
 
                 CompletableFuture<String> future = CompletableFuture.supplyAsync(() -> {
-                    System.out.println("  -> [רץ] סוכן: " + agentKey);
-                    String prompt = personaPrompt + "\n\nהסיטואציה להתמודדות היא:\n" + scenario;
-                    String res = GeminiClient.callGemini(prompt, apiKey);
-                    System.out.println("  <- [הסתיים] סוכן: " + agentKey);
-                    return res;
+                    String prompt = personaPrompt + "\n\nהתרחיש להתמודדות:\n" + scenario +
+                            "\n\nהנחיה מחייבת: אל תציע עצות בטוחות או פשרות רכות. הצג תזה אגרסיבית, חדה ונטולת פשרות מתוך הפריזמה הקיצונית שלך.";
+                    return GeminiClient.callGemini(prompt, apiKey);
                 }, executor);
 
                 futures.put(agentKey, future);
             }
 
-            // המתנה שכל הסוכנים יסיימו את הריצה המקבילית
+            // המתנה לסיום כל הסוכנים במקביל
             CompletableFuture.allOf(futures.values().toArray(new CompletableFuture[0])).join();
             long endTime = System.currentTimeMillis();
-            System.out.println("\n✨ כל הסוכנים סיימו במקביל תוך " + (endTime - startTime) / 1000.0 + " שניות!\n");
+            System.out.println("✨ הסוכנים סיימו במקביל תוך " + (endTime - startTime) / 1000.0 + " שניות.");
 
             Map<String, String> individualAnalyses = new LinkedHashMap<>();
             for (Map.Entry<String, CompletableFuture<String>> entry : futures.entrySet()) {
@@ -72,32 +83,48 @@ public class SovereignEngine {
 
             executor.shutdown();
 
-            // שלב ב': בחינת סיכוני קיצון (Black Swan / פרקליט השטן)
-            System.out.println("⏳ מפעיל את פרקליט השטן (Black Swan Analysis)...");
-            String devilPrompt = personas.get("10_devil_advocate") +
-                    "\n\nלהלן ניתוחי חברי המועצה עד כה:\n" + individualAnalyses.toString() +
-                    "\n\nנתח באגרסיביות את נקודות העיוורון והסיכונים האסימטריים בתרחיש זה.";
+            // אם פרקליט השטן נבחר - מפעילים אותו לניתוח סיכונים ועיוורון מערכתי
+            if (hasDevil) {
+                System.out.println("⏳ מפעיל את פרקליט השטן (Black Swan Analysis)...");
+                String devilPrompt = personas.get("10_devil_advocate") +
+                        "\n\nהתרחיש:\n" + scenario +
+                        "\n\nלהלן ניתוחי חברי המועצה עד כה:\n" + individualAnalyses.toString() +
+                        "\n\nהנחיה מחייבת: קרע לגזרים את הנחות היסוד, חשוף את העיוורון המערכתי, ותקוף באכזריות את נקודות התורפה הסמויות.";
 
-            String devilResponse = GeminiClient.callGemini(devilPrompt, apiKey);
-            fullSessionLog.append("【ניתוח סיכונים ו-Black Swan (פרקליט השטן)】\n").append(devilResponse).append("\n\n----------------------------------------\n\n");
+                String devilResponse = GeminiClient.callGemini(devilPrompt, apiKey);
+                fullSessionLog.append("【ניתוח סיכונים ו-Black Swan (פרקליט השטן)】\n").append(devilResponse).append("\n\n----------------------------------------\n\n");
+            }
 
-            // שלב ג': סינתזה והחלטה אופרטיבית של יו"ר המועצה
-            System.out.println("⏳ מגבש החלטה סופית באמצעות יו\"ר המועצה (Chairman Synthesis)...");
-            String chairmanPrompt = personas.get("11_chairman") +
-                    "\n\nלהלן הניתוחים המלאים של חברי המועצה ודוח סיכוני הקיצון:\n" + fullSessionLog.toString() +
-                    "\n\nגבש כעת שורה תחתונה אחת חדה, החלטית ואופרטיבית הכוללת צעדים מעשיים (עשה ואל תעשה) וחיזוק מנטלי למשתמש.";
+            // סינתזה אדברסרית אבסולוטית של יו"ר המועצה (חובה או מותנה בבחירתו)
+            System.out.println("⏳ מגבש החלטה סופית באמצעות יו\"ר המועצה (Adversarial Chairman Synthesis)...");
+            String chairmanPromptContent = personas.get("11_chairman");
+            if (chairmanPromptContent == null) {
+                chairmanPromptContent = "אתה יו\"ר המועצה. תפקידך לבצע סינתזה אכזרית ונטולת פשרות.";
+            }
+
+            String chairmanPrompt = chairmanPromptContent +
+                    "\n\nהתרחיש המרכזי:\n" + scenario +
+                    "\n\nלהלן פרוטוקול הדיון המלא וניתוחי המומחים בחדר:\n" + fullSessionLog.toString() +
+                    "\n\nהנחיה אדברסרית עליונה ליו\"ר:\n" +
+                    "1. התעלם לחלוטין מכל קונצנזוס רך, פשרות דיפלומטיות או עצות זהירות ובנאליות.\n" +
+                    "2. חשוף את הסתירות וההתנגשויות החריפות ביותר בין קולות הסוכנים בחדר.\n" +
+                    "3. תן בוקס למרכז המסה: גיבוש קו אופרטיבי אסימטרי אחד ויחיד שמשנה את כללי המשחק.\n" +
+                    "4. ספק פקודות ביצוע מפורטות תחת הכותרות: 'עשה' ו-'אל תעשה'.";
 
             String chairmanResponse = GeminiClient.callGemini(chairmanPrompt, apiKey);
             fullSessionLog.append("【החלטה אופרטיבית - יו\"ר המועצה】\n").append(chairmanResponse).append("\n");
 
-            // שמירת הפרוטוקול באמצעות SessionLogger
+            // שמירת הפרוטוקול המלא
             String logFileName = SessionLogger.saveSession(fullSessionLog.toString());
             if (logFileName != null) {
-                System.out.println("\n✅ הדיון הסתיים בהצלחה! פרוטוקול המועצה המלא נשמר בקובץ:\n   -> " + logFileName);
+                System.out.println("✅ פרוטוקול המועצה נשמר בקובץ: " + logFileName);
             }
+
+            return fullSessionLog.toString();
 
         } catch (Exception e) {
             e.printStackTrace();
+            return "שגיאה קריטית בריצת המועצה: " + e.getMessage();
         }
     }
 }
