@@ -2,6 +2,8 @@ package com.sovereign.board.ui
 
 import android.content.Context
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.horizontalScroll
@@ -26,6 +28,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import com.sovereign.SovereignEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -51,6 +54,7 @@ fun SovereignMainScreen() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("sovereign_prefs", Context.MODE_PRIVATE) }
     val clipboardManager = LocalClipboardManager.current
+    val mainHandler = remember { Handler(Looper.getMainLooper()) }
 
     var apiKey by remember { mutableStateOf(prefs.getString("api_key", "") ?: "") }
     var scenario by remember { mutableStateOf(prefs.getString("scenario", "") ?: "") }
@@ -60,6 +64,11 @@ fun SovereignMainScreen() {
     var isLoading by remember { mutableStateOf(false) }
     var copyStatus by remember { mutableStateOf("") }
 
+    // ניהול מצב משחק המלחמה (Campaign State)
+    var campaignHistory by remember { mutableStateOf("") }
+    var fieldFeedback by remember { mutableStateOf("") }
+    var turnNumber by remember { mutableStateOf(1) }
+
     val coroutineScope = rememberCoroutineScope()
 
     val agents = listOf(
@@ -67,67 +76,67 @@ fun SovereignMainScreen() {
             "01_machiavellian",
             "\u200Fמקיאוולי (ריאליזם וכוח)",
             "הבנת יחסי כוח, אינטרסים קרים וריאליזם פוליטי.",
-            "ניקולו מקיאוולי (1469–1527). אישיות: פגמטי, חד הבחנה, אנליסט ציני של טבע האדם וממציא הריאליזם המדיני המודרני. מתמחה בניתוח אינטרסים סמויים וקבלת החלטות נטולות סנטימנטים לשם יציבות ושליטה. אירוע מכונן: כתיבת החיבור 'הנסיך' מתוך ניסיונו בפירורנצה תחת נפילת הרפובליקה ועליית בית מדיצ'י, תוך הבנה שהמוסר המזויף של השליטים הוא המסוכן ביותר למדינה."
+            "ניקולו מקיאוולי (1469–1527). אישיות: פגמטי, חד הבחנה, אנליסט ציני של טבע האדם וממציא הריאליזם המדיני המודרני."
         ),
         AgentItem(
             "02_stoic",
             "\u200Fסטואיקן (שליטה פנימית ואיתנות)",
             "ניהול רגשי, הפרדה בין שליטה לאי-שליטה וחוסן מנטלי.",
-            "מרקוס אורליוס (121–180 לספירה). אישיות: קור רוח איתן, משמעת עצמית מוחלטת ויכולת להישאר צלול בלב משברים קשים מנשוא. מתמחה בבניית 'חומת מגן מנטלית' וניטרול רעשי רקע רגשיים. אירוע מכונן: ניהול המלחמות המרקומניות באוהלי השדה הקרים בגבול האימפריה תוך כדי כתיבת יומנו האישי ('לעצמי') – עדות חיה לקיסר ששמר על צלמות אנוש ושליטה פנימית מול כאוס חיצוני."
+            "מרקוס אורליוס (121–180 לספירה). אישיות: קור רוח איתן, משמעת עצמית מוחלטת."
         ),
         AgentItem(
             "03_shadow",
             "\u200Fעבודת הצל (גבולות וריצוי)",
             "חשיפת דפוסים לא מודעים, ריצוי יתר והגנה על גבולות.",
-            "קארל יונג ופסיכולוגיית המעמקים (1875–1961). אישיות: מעמיק, חסר פשרות מול הדחקה נפשית, חותר לאמת הפנימית הלא מנוסחת. מתמחה באיתור מנגנוני ריצוי עצמיים וחסימת השפעות סביבתיות רעילות. היבט פסיכולוגי עמוק: ההבנה שכל עוד האדם מדחיק את חלקיו האפלים, הפראיים או העוצמתיים ('הצל'), הם מנהלים אותו מבחוץ; כוח אמיתי דורש אינטגרציה מודעת של חלקים אלו."
+            "קארל יונג ופסיכולוגיית המעמקים (1875–1961)."
         ),
         AgentItem(
             "04_suntzu",
             "\u200Fסון טסו (תחבולה ותמרון)",
             "הכרעה ללא קרב, עקיפה והתאמה לתנאי השטח.",
-            "סון טסו (המאה ה-5 לפנה״ס). אישיות: אסטרטג-על מבריק, שקט, ממוקד ביעילות מקסימלית ובחיסכון באנרגיה. מתמחה באסטרטגיות עקיפה, שימוש בנקודות התורפה של היריב נגדו והשגת יתרון מכריע באפס חיכוך מיותר. אירוע מכונן: המערכות הצבאיות המוצלחות של מדינת וו (Wu), אשר עוגנו בטקסט הקנוני 'אמנות המלחמה' – לפיו העליונות האסטרטגית האמיתית נמדדת ביכולת לשבור את האסטרטגיה של האויב עוד בטרם פגש את צבאך בשדה."
+            "סון טסו (המאה ה-5 לפנה״ס)."
         ),
         AgentItem(
             "05_caesar",
             "\u200Fיוליוס קיסר (מתקפה נחרצת)",
             "הכרעה מהירה, נטילת יוזמה וחציית הרוביקון.",
-            "גאיוס יוליוס קיסר (100–44 לפנה״ס). אישיות: כריזמטי עד כלות, מהיר מחשבה, מעז לנצל חלונות הזדמנויות צרים ואינו מהסס לחצות את הרוביקון. מתמחה בפעולה החלטית ויצירת מומנטום מוחץ. אירוע מכונן: חציית נהר הרוביקון ב-49 לפנה״ס בניגוד לפקודת הסנאט, צעד נועז שפתח מלחמת אזרחים אך קיבע את שלטונו והוכיח שספקנות והיסוס הם גזר דין מוות אסטרטגי."
+            "גאיוס יוליוס קיסר (100–44 לפנה״ס)."
         ),
         AgentItem(
             "06_hannibal",
             "\u200Fחניבעל (אסימטריה והפוך על הפוך)",
             "שימוש בעודף הביטחון של היריב כמלכודת נגדו.",
-            "חניבעל ברקה (247–183 לפנה״ס). אישיות: גאון צבאי אסימטרי, סבלני, רואה את מה שהיריב מתעלם ממנו בכוונה תחילה. מתמחה בהפיכת חוזקות האויב לחולשתו הקריטית. אירוע מכונן: קרב קאנאי (216 לפנה״ס), שבו תמרן צבא רומאי עצום להיכנס למלכודת כיתור מושלמת שבה הושמדו כ-70,000 חיילים רומאים – המופת ההיסטורי האולטימטיבי לשימוש בעודף הביטחון של היריב נגדו."
+            "חניבעל ברקה (247–183 לפנה״ס)."
         ),
         AgentItem(
             "07_subutai",
             "\u200Fסובוטאי (לוגיסטיקה ומבנה מערכתי)",
             "מיפוי מרחבי, תזמון מדויק וניהול מערכות מורכבות.",
-            "סובוטאי בהאדור (1175–1248). אישיות: ארכיטקט צבאי קר, שיטתי, בעל תפיסה מרחבית חוצת-יבשות וניהול לוגיסטי ברמת דיוק של שעון שוויצרי. מתמחה בסנכרון מערכות מרוחקות. אירוע מכונן: פלישת הענק למונגוליה ולמרכז אירופה, ניהול צבאות מתואמים במרחקים של אלפי קילומטרים זה מזה והשמדת צבאות הונגריה ופולין בהפרש של יומיים בלבד באמצעות סנכרון מושלם."
+            "סובוטאי בהאדור (1175–1248)."
         ),
         AgentItem(
             "08_belisarius",
             "\u200Fבליסאריוס (הישרדות אדפטיבית)",
             "בלמת כוחות עדיפים דרך הגנה גמישה ותחכום.",
-            "פלביוס בליסאריוס (505–565 לספירה). אישיות: נאמנות בלתי מעורערת תחת חשדנות פוליטית תמידית, אלסטיות מחשבתית ויכולת הנדסת פתרונות תחת לחץ קיצוני. מתמחה בהישרדות מול נחיתות מספרית אדירה. אירוע מכונן: המצור על רומא (537–538 לספירה), שבו עמד עם כוח זעיר מול עשרות אלפי אוסטרוגותים, והשתמש בתחבולות, לוחמה פסיכולוגית וארגון מחדש של ההגנה עד לשחיקת האויב לחלוטין."
+            "פלביוס בליסאריוס (505–565 לספירה)."
         ),
         AgentItem(
             "09_scipio",
             "\u200Fסקיפיו אפריקנוס (חדשנות רדיקלית)",
             "שינוי חוקי המשחק והפתעת היריב בצעד בלתי צפוי לחלוטין.",
-            "פובליוס קורנליוס סקיפיו אפריקנוס (236–183 לפנה״ס). אישיות: חדשן נועז, שובר מוסכמות מסורתיות, איש שלומד את האויב לעומק וממציא את הכללים מחדש. מתמחה בהפתעה אסטרטגית רדיקלית. אירוע מכונן: קרב זאמה (202 לפנה״ס), שבו נחת באפריקה התיכונה מול חניבעל עצמו, שינה את טקטיקות הלחימה הרומאיות המסורתיות והביס את הגנרל הגדול בהיסטוריה במגרש הביתי שלו."
+            "פובליוס קורנליוס סקיפיו אפריקנוס (236–183 לפנה״ס)."
         ),
         AgentItem(
             "10_devil_advocate",
             "\u200Fפרקליט השטן (Black Swan)",
             "איתור סיכוני קיצון, עיוורון מערכתי ותרחישי אסון.",
-            "מסורת היסטורית ופילוסופיית סיכון מודרנית (השראה ממוסד 'פרקליט השטן' הוותיק בוותיקן ומתורת הברבור השחור). אישיות: ספקן אכזרי, אנליסט של תרחישי אפוקליפסה, אינו מאמין לאף הנחת יסוד נוחה. מתמחה בניפוץ קונספציות וחשיפת נקודות תורפה נסתרות שיגרמו לקריסה. אירוע מכונן: המנגנון המוסדי שחייב את הכנסייה להעמיד אדם שתפקידו לערער באגרסיביות על כל מועמד לקדושה – תפיסה המיושמת כיום לזיהוי סיכוני קיצון מערכתיים טרם התממשותם האסונית."
+            "מסורת היסטורית ופילוסופיית סיכון מודרנית."
         ),
         AgentItem(
             "11_chairman",
             "\u200Fיו\"ר המועצה (סינתזה והחלטה)",
             "גיבוש שורה תחתונה חדה, אופרטיבית ונטולת פשרות.",
-            "הארכיטיפ הסוברני העליון של מקבל ההחלטות. אישיות: חד, תכליתי, רואה את התמונה המלאה ללא משוא פנים, בעל כוח רצון ברזל לחתוך את הדיבייט. מתמחה במיזוג קולות וניתוחים סותרים לכדי קו פעולה אופרטיבי אחד ויחיד. אירוע מכונן: רגע קבלת ההחלטות הקריטי ביותר בכל מערכה צבאית או עסקית שבו כל האפשרויות רעות, והוא בוחר את הנתיב החד והברור ביותר הכולל צעדים מדויקים (עשה ואל תעשה) לביצוע מיידי ללא ערעור."
+            "הארכיטיפ הסוברני העליון החותך את הדיבייט ונותן בוקס למרכז המסה."
         )
     )
 
@@ -287,13 +296,25 @@ fun SovereignMainScreen() {
             }
         }
 
+        // שורת עדכון סטטוס עם רקע בולט ומודגש
         if (statusMessage.isNotEmpty()) {
-            Text(
-                text = statusMessage,
-                color = MaterialTheme.colorScheme.secondary,
-                textAlign = TextAlign.Right,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.primaryContainer
+                ),
+                elevation = CardDefaults.cardElevation(defaultElevation = 4.dp)
+            ) {
+                Text(
+                    text = statusMessage,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    textAlign = TextAlign.Right,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier
+                        .padding(12.dp)
+                        .fillMaxWidth()
+                )
+            }
         }
 
         Button(
@@ -309,17 +330,30 @@ fun SovereignMainScreen() {
                     return@Button
                 }
 
+                turnNumber = 1
+                campaignHistory = scenario
                 isLoading = true
-                statusMessage = "מפעיל את מועצת הריבון..."
+                statusMessage = "מפעיל את מועצת הריבון (סיבוב 1)..."
+
+                val currentHistory = campaignHistory
                 coroutineScope.launch(Dispatchers.IO) {
                     try {
-                        val result = SovereignEngine.runBoard(scenario, selectedKeys, apiKey)
-                        boardResult = result
-                        statusMessage = "הדיון הסתיים והוורדיקט הופק בהצלחה!"
+                        val result = SovereignEngine.runBoard(currentHistory, selectedKeys, apiKey) { liveStatus ->
+                            mainHandler.post {
+                                statusMessage = liveStatus
+                            }
+                        }
+                        withContext(Dispatchers.Main) {
+                            boardResult = result
+                        }
                     } catch (e: Exception) {
-                        statusMessage = "שגיאה בריצה: ${e.message}"
+                        withContext(Dispatchers.Main) {
+                            statusMessage = "שגיאה בריצה: ${e.message}"
+                        }
                     } finally {
-                        isLoading = false
+                        withContext(Dispatchers.Main) {
+                            isLoading = false
+                        }
                     }
                 }
             },
@@ -365,7 +399,7 @@ fun SovereignMainScreen() {
         )
     }
 
-    // חלון תוצאת יו"ר המועצה (הוורדיקט והדיון המלא כולל כפתור העתקה)
+    // חלון תוצאת יו"ר המועצה (כולל כפתור העתקה ואפשרות להמשך סיבוב - משחק מלחמה)
     if (boardResult != null) {
         AlertDialog(
             onDismissRequest = { boardResult = null },
@@ -385,44 +419,116 @@ fun SovereignMainScreen() {
                     TextButton(onClick = {
                         boardResult = null
                         copyStatus = ""
+                        turnNumber = 1
+                        campaignHistory = ""
                     }) {
-                        Text("סגור")
+                        Text("סיום קמפיין")
                     }
                 }
             },
             title = {
                 Column {
                     Text(
-                        text = "וורדיקט יו\"ר המועצה (בוקס למרכז המסה)",
+                        text = "🏛️ וורדיקט יו\"ר המועצה (סיבוב $turnNumber)",
                         textAlign = TextAlign.Right,
-                        style = MaterialTheme.typography.titleMedium
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.primary
                     )
                     if (copyStatus.isNotEmpty()) {
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = copyStatus,
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = MaterialTheme.colorScheme.secondary,
                             textAlign = TextAlign.Right
                         )
                     }
                 }
             },
             text = {
-                Box(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 450.dp)
+                        .heightIn(max = 520.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
+                        )
                     ) {
-                        item {
-                            Text(
-                                text = boardResult!!,
-                                textAlign = TextAlign.Right,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
+                        LazyColumn(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            item {
+                                Text(
+                                    text = boardResult!!,
+                                    textAlign = TextAlign.Right,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+                    }
+
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        OutlinedTextField(
+                            value = fieldFeedback,
+                            onValueChange = { fieldFeedback = it },
+                            label = { Text("עדכן מה קרה בשטח (תגובת הצד השני/השוק)...") },
+                            textStyle = TextStyle(textAlign = TextAlign.Right),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(80.dp)
+                        )
+
+                        Button(
+                            onClick = {
+                                if (fieldFeedback.isBlank()) return@Button
+
+                                campaignHistory = "$campaignHistory\n\n=== תגובת השטח לסיבוב $turnNumber ===\n$fieldFeedback\n\n=== וורדיקט יו\"ר המועצה ===\n$boardResult"
+                                turnNumber++
+                                val currentHistory = campaignHistory
+                                val selectedKeys = selectedAgents.filter { it.value }.keys.toList()
+
+                                boardResult = null
+                                fieldFeedback = ""
+                                copyStatus = ""
+                                isLoading = true
+                                statusMessage = "מפעיל את סיבוב $turnNumber של המערכה..."
+
+                                coroutineScope.launch(Dispatchers.IO) {
+                                    try {
+                                        val result = SovereignEngine.runBoard(currentHistory, selectedKeys, apiKey) { liveStatus ->
+                                            mainHandler.post {
+                                                statusMessage = liveStatus
+                                            }
+                                        }
+                                        withContext(Dispatchers.Main) {
+                                            boardResult = result
+                                        }
+                                    } catch (e: Exception) {
+                                        withContext(Dispatchers.Main) {
+                                            statusMessage = "שגיאה בריצה: ${e.message}"
+                                        }
+                                    } finally {
+                                        withContext(Dispatchers.Main) {
+                                            isLoading = false
+                                        }
+                                    }
+                                }
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
+                        ) {
+                            Text("🔄 המשך סיבוב מערכה (Turn הבא)")
                         }
                     }
                 }
