@@ -1,0 +1,13 @@
+# Gradle & Build outputs
+.gradle/
+build/
+outputs/
+target/
+
+# IDE configurations
+.idea/
+.vscode/
+*.iml
+
+# Local configuration
+local.properties
