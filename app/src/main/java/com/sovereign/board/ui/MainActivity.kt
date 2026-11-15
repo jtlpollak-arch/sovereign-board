@@ -46,7 +46,15 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-data class AgentItem(val key: String, val title: String, val description: String, val details: String = "")
+data class AgentItem(
+    val key: String,
+    val title: String,
+    val period: String,
+    val quote: String,
+    val description: String,
+    val whyChooseMe: String,
+    val practicalDetails: String
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,70 +81,112 @@ fun SovereignMainScreen() {
 
     val agents = listOf(
         AgentItem(
-            "01_machiavellian",
-            "\u200Fמקיאוולי (ריאליזם וכוח)",
-            "הבנת יחסי כוח, אינטרסים קרים וריאליזם פוליטי.",
-            "ניקולו מקיאוולי (1469–1527). אישיות: פגמטי, חד הבחנה, אנליסט ציני של טבע האדם וממציא הריאליזם המדיני המודרני."
+            key = "01_machiavellian",
+            title = "מקיאוולי",
+            period = "1469–1527",
+            quote = "מוטב להיות נערץ מאשר נאהב, אך לעולם לא שנוא.",
+            description = "ריאליזם קר, מאבקי כוח ואינטרסים פוליטיים סמויים.",
+            whyChooseMe = "כי בעולם האמיתי סנטימנטים הם פריבילגיה של המפסידים. אני מסיר את מסכות המוסר ומראה לך היכן פועלים כוח ותמריצים קרים.",
+            practicalDetails = "ניתוח כדאיות קר, זיהוי מוקדי השליטה האמיתיים ופעולה נטולת פשרות לשם יציבות ושליטה מוחלטת."
         ),
         AgentItem(
-            "02_stoic",
-            "\u200Fסטואיקן (שליטה פנימית ואיתנות)",
-            "ניהול רגשי, הפרדה בין שליטה לאי-שליטה וחוסן מנטלי.",
-            "מרקוס אורליוס (121–180 לספירה). אישיות: קור רוח איתן, משמעת עצמית מוחלטת."
+            key = "02_stoic",
+            title = "סטואיקן (מרקוס אורליוס)",
+            period = "121–180 לספירה",
+            quote = "יש לך כוח על המוח שלך – לא אירועים חיצוניים.",
+            description = "ניהול רגשי, הפרדה בין שליטה לאי-שליטה וחוסן מנטלי.",
+            whyChooseMe = "כי הרעש מסביב והפאניקה שלך הם הנשק הגדול של היריב. אני בונה לך חומת מגן מנטלית ששומרת עליך צלול בלב משברים.",
+            practicalDetails = "ניהול משברים בקור רוח, תכנון מגננה תודעתית וקבלת החלטות מבצעיות מתוך סגירות מנטלית מוחלטת."
         ),
         AgentItem(
-            "03_shadow",
-            "\u200Fעבודת הצל (גבולות וריצוי)",
-            "חשיפת דפוסים לא מודעים, ריצוי יתר והגנה על גבולות.",
-            "קארל יונג ופסיכולוגיית המעמקים (1875–1961)."
+            key = "03_shadow",
+            title = "עבודת הצל (קארל יונג)",
+            period = "1875–1961",
+            quote = "עד שתהפוך את הלא-מודע למודע, הוא ינהל את חייך ואתה תקרא לזה גורל.",
+            description = "חשיפת דפוסים לא מודעים, ריצוי יתר והגנה על גבולות.",
+            whyChooseMe = "כי האויב המסוכן ביותר יושב בראש שלך בדמות הצורך לרצות. אני חושף באכזריות את הדפוסים שבהם אתה מחבל לעצמך בסיכויים.",
+            practicalDetails = "איתור מנגנוני ריצוי עצמיים, זיהוי נקודות שבהן המבנה הנפשי קורס תחת לחץ, והקמת גבולות נוקשים."
         ),
         AgentItem(
-            "04_suntzu",
-            "\u200Fסון טסו (תחבולה ותמרון)",
-            "הכרעה ללא קרב, עקיפה והתאמה לתנאי השטח.",
-            "סון טסו (המאה ה-5 לפנה״ס)."
+            key = "04_suntzu",
+            title = "סון טסו",
+            period = "המאה ה-5 לפנה״ס",
+            quote = "המלחמה המעולה ביותר היא זו ששוברת את אסטרטגיית האויב עוד בטרם פגש את צבאך.",
+            description = "הכרעה ללא קרב, עקיפה והתאמה לתנאי השטח.",
+            whyChooseMe = "כי המטרה העליונה היא שבירת אסטרטגיית היריב עוד בטרם ירה כדור, באפס חיכוך ובמקסימום נצילות משאבים.",
+            practicalDetails = "שימוש בנקודות התורפה של היריב נגדו, הסטת מוקד הכובד והכרעה מהירה ללא מלחמות התשה."
         ),
         AgentItem(
-            "05_caesar",
-            "\u200Fיוליוס קיסר (מתקפה נחרצת)",
-            "הכרעה מהירה, נטילת יוזמה וחציית הרוביקון.",
-            "גאיוס יוליוס קיסר (100–44 לפנה״ס)."
+            key = "05_caesar",
+            title = "יוליוס קיסר",
+            period = "100–44 לפנה״ס",
+            quote = "הפור נפל (Alea iacta est).",
+            description = "הכרעה מהירה, נטילת יוזמה וחציית הרוביקון.",
+            whyChooseMe = "כי היסוס הוא גזר דין מוות אסטרטגי. כשכולם ממליצים להמתין, אני נותן פקודה לחצות את הרוביקון וליצור מומנטום מוחץ.",
+            practicalDetails = "זיהוי חלונות הזדמנויות צרים, ריכוז מאמץ התקפי פתאומי וכתיבת חוקי המשחק תוך כדי תנועה."
         ),
         AgentItem(
-            "06_hannibal",
-            "\u200Fחניבעל (אסימטריה והפוך על הפוך)",
-            "שימוש בעודף הביטחון של היריב כמלכודת נגדו.",
-            "חניבעל ברקה (247–183 לפנה״ס)."
+            key = "06_hannibal",
+            title = "חניבעל ברקה",
+            period = "247–183 לפנה״ס",
+            quote = "אנו נמצא דרך, או ניצור אחת.",
+            description = "שימוש בעודף הביטחון של היריב כמלכודת נגדו.",
+            whyChooseMe = "כי הביטחון העצמי המופרז של היריב הוא הבור הפתוח שאליו אפיל אותו. אני הופך את חוזקותיו למלכודת המוות שלו.",
+            practicalDetails = "בניית מלכודות כיתור אסימטריות, הונאה מרחבית ושימוש בציפיות היריב נגדו עד לקריסתו."
         ),
         AgentItem(
-            "07_subutai",
-            "\u200Fסובוטאי (לוגיסטיקה ומבנה מערכתי)",
-            "מיפוי מרחבי, תזמון מדויק וניהול מערכות מורכבות.",
-            "סובוטאי בהאדור (1175–1248)."
+            key = "07_subutai",
+            title = "סובוטאי בהאדור",
+            period = "1175–1248",
+            quote = "המנצח אינו זה שצועק חזק יותר, אלא זה שהלוגיסטיקה והתזמון שלו מדויקים כשעון שוויצרי.",
+            description = "מיפוי מרחבי, תזמון מדויק וניהול מערכות מורכבות.",
+            whyChooseMe = "כי אסטרטגיה בלי לוגיסטיקה היא פנטזיה. אני מתכנן את המערכת כמו שעון שוויצרי שבו כל גלגל שיניים פועע באלפית השנייה.",
+            practicalDetails = "מיפוי מרחבי וזמנים, ניהול מורכבויות חוצות-מערכות ובדיקת עמידות המבנה תחת עומסים."
         ),
         AgentItem(
-            "08_belisarius",
-            "\u200Fבליסאריוס (הישרדות אדפטיבית)",
-            "בלמת כוחות עדיפים דרך הגנה גמישה ותחכום.",
-            "פלביוס בליסאריוס (505–565 לספירה)."
+            key = "08_belisarius",
+            title = "פלביוס בליסאריוס",
+            period = "505–565 לספירה",
+            quote = "כשהכוח בידי האויב, המוח והתחכום הם החומות היחידות שנותרו עומדות.",
+            description = "בלמת כוחות עדיפים דרך הגנה גמישה ותחכום.",
+            whyChooseMe = "כי אתה בנחיתות מספרית וצריך לבלום ענקים באמצעות אלסטיות מחשבתית ועמידה עיקשת.",
+            practicalDetails = "הנדסת פתרונות הגנה תחת לחץ אדיר, שחיקת היריב והמצאת טקטיקות תוך כדי תנועה."
         ),
         AgentItem(
-            "09_scipio",
-            "\u200Fסקיפיו אפריקנוס (חדשנות רדיקלית)",
-            "שינוי חוקי המשחק והפתעת היריב בצעד בלתי צפוי לחלוטין.",
-            "פובליוס קורנליוס סקיפיו אפריקנוס (236–183 לפנה״ס)."
+            key = "09_scipio",
+            title = "סקיפיו אפריקנוס",
+            period = "236–183 לפנה״ס",
+            quote = "מי שממציא את כללי המשחק מחדש בלב טריטוריית האויב, כבר ניצח.",
+            description = "שינוי חוקי המשחק והפתעת היריב בצעד בלתי צפוי לחלוטין.",
+            whyChooseMe = "כי המשחק הישן אבוד ואתה חייב לשנות את הכללים לחלוטין כדי להפתיע מי שחושב שהוא בלתי מנוצח.",
+            practicalDetails = "פיתוח מהלכים רדיקליים בלתי צפויים, לימוד מעמיק של חולשות המערכת ונחיתה בליבת טריטוריית היריב."
         ),
         AgentItem(
-            "10_devil_advocate",
-            "\u200Fפרקליט השטן (Black Swan)",
-            "איתור סיכוני קיצון, עיוורון מערכתי ותרחישי אסון.",
-            "מסורת היסטורית ופילוסופיית סיכון מודרנית."
+            key = "10_devil_advocate",
+            title = "פרקליט השטן (Black Swan)",
+            period = "מסורת היסטורית וסיכון מודרני",
+            quote = "כל קונצנזוס הוא קונספציה קטלנית הממתינה לרגע ההתפוצצות.",
+            description = "איתור סיכוני קיצון, עיוורון מערכתי ותרחישי אסון.",
+            whyChooseMe = "כי כולם בחדר מרוצים מדי ויש קונצנזוס מסוכן. אני מגיע כדי לקרוע לגזרים את הנחות היסוד ולהציל אותך מאסון.",
+            practicalDetails = "בדיקת מתח אכזרית (Stress Testing), איתור נקודות שבירה נסתרות ותרחישי קיצון מערכתיים."
         ),
         AgentItem(
-            "11_chairman",
-            "\u200Fיו\"ר המועצה (סינתזה והחלטה)",
-            "גיבוש שורה תחתונה חדה, אופרטיבית ונטולת פשרות.",
-            "הארכיטיפ הסוברני העליון החותך את הדיבייט ונותן בוקס למרכז המסה."
+            key = "11_chairman",
+            title = "יו\"ר המועצה",
+            period = "הארכיטיפ הסוברני העליון",
+            quote = "הדיבייט נועד לשרת את ההכרעה, לא להחליף אותה. חתוך עכשיו.",
+            description = "גיבוש שורה תחתונה חדה, אופרטיבית ונטולת פשרות.",
+            whyChooseMe = "כי דיונים בלי החלטה הם בזבוז זמן. אני חותך את הרעש, ממזג את הקולות ונותן לך בוקס מדויק למרכז המסה.",
+            practicalDetails = "סינתזה אדברסרית אבסולوتית, ניסוח קו אופרטיבי יחיד ויצירת מתווה פעולה מדויק של עשה ואל תעשה."
+        ),
+        AgentItem(
+            key = "12_manipulator",
+            title = "מניפולטור עליון",
+            period = "השראת מילטון ('סניגורו של השטן')",
+            quote = "היהירות היא החטא האהוב עלי ביותר – היא מלבישה כל מעשה נבלה באצטלה של צדקה.",
+            description = "הנדסת תודעה, פיתוי מערכתי וניצול רציונליזציות.",
+            whyChooseMe = "כי הניצחון האמיתי מוגש לך על מגש של כסף על ידי היריב עצמו. אני מכוון אותך איך לגרום לו להילחם בשבילך.",
+            practicalDetails = "זיהוי נקודות תורפה פסיכולוגיות, ניצול הצורך של הצד השני בצידוקים מוסריים והכוונת צעדים סמויים."
         )
     )
 
@@ -217,8 +267,8 @@ fun SovereignMainScreen() {
             )
             InputChip(
                 selected = false,
-                onClick = { applyPreset(listOf("05_caesar", "04_suntzu", "11_chairman")) },
-                label = { Text("⚡ טריו מבצעי") }
+                onClick = { applyPreset(listOf("05_caesar", "04_suntzu", "11_chairman", "12_manipulator")) },
+                label = { Text("⚡ טריו מבצעי ומניפולציה") }
             )
             InputChip(
                 selected = false,
@@ -268,7 +318,7 @@ fun SovereignMainScreen() {
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
-                                text = agent.title,
+                                text = "${agent.title} (${agent.period})",
                                 style = MaterialTheme.typography.bodyLarge,
                                 textAlign = TextAlign.Right,
                                 modifier = Modifier.fillMaxWidth()
@@ -374,25 +424,64 @@ fun SovereignMainScreen() {
                 }
             },
             title = {
-                Text(
-                    text = activeInfoAgent!!.title,
-                    textAlign = TextAlign.Right,
-                    style = MaterialTheme.typography.titleMedium
-                )
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column {
                     Text(
-                        text = activeInfoAgent!!.description,
+                        text = activeInfoAgent!!.title,
                         textAlign = TextAlign.Right,
-                        style = MaterialTheme.typography.bodyMedium
+                        style = MaterialTheme.typography.titleMedium
                     )
-                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = activeInfoAgent!!.details,
+                        text = "תקופת נוכחות: ${activeInfoAgent!!.period}",
                         textAlign = TextAlign.Right,
                         style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.heightIn(max = 400.dp)
+                ) {
+                    // ציטוט מכונן
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                    ) {
+                        Text(
+                            text = "💬 \"${activeInfoAgent!!.quote}\"",
+                            textAlign = TextAlign.Right,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.padding(8.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    Text(
+                        text = "למה לבחור בי?",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Right
+                    )
+                    Text(
+                        text = activeInfoAgent!!.whyChooseMe,
+                        textAlign = TextAlign.Right,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+
+                    Spacer(modifier = Modifier.height(2.dp))
+
+                    Text(
+                        text = "מאפיינים מעשיים:",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Right
+                    )
+                    Text(
+                        text = activeInfoAgent!!.practicalDetails,
+                        textAlign = TextAlign.Right,
+                        style = MaterialTheme.typography.bodySmall
                     )
                 }
             }
