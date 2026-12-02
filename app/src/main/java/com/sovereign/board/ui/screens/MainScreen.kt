@@ -8,13 +8,17 @@ import android.os.Looper
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Search
@@ -23,13 +27,17 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.sovereign.GeminiClient
 import com.sovereign.SessionLogger
 import com.sovereign.SovereignEngine
@@ -48,6 +56,344 @@ data class AgentItem(
     val practicalDetails: String,
     val wikiUrl: String = ""
 )
+
+enum class SectionRole {
+    CHAIRMAN,
+    DEVIL_ADVOCATE,
+    MANIPULATOR,
+    STRATEGIST,
+    PHILOSOPHER,
+    ERROR,
+    GENERAL
+}
+
+data class ParsedBoardSection(
+    val id: String,
+    val displayTitle: String,
+    val roleLabel: String,
+    val role: SectionRole,
+    val priority: Int,
+    val body: String
+)
+
+private fun cleanMarkdownArtifacts(raw: String): String {
+    return raw
+        .replace(Regex("(?m)^#{1,6}\\s*"), "")
+        .replace("**", "")
+        .replace("__", "")
+        .replace(Regex("\\n{3,}"), "\n\n")
+        .trim()
+}
+
+private fun resolveAgentMetadata(rawHeader: String, agents: List<AgentItem>): Triple<String, String, SectionRole> {
+    val normalized = rawHeader.trim()
+
+    if (normalized.contains("יו\"ר") || normalized.contains("יו״ר") || normalized.contains("chairman", ignoreCase = true) || normalized.contains("החלטה אופרטיבית")) {
+        return Triple("יו\"ר המועצה — הכרעה אופרטיבית", "הכרעה סופית", SectionRole.CHAIRMAN)
+    }
+    if (normalized.contains("פרקליט השטן") || normalized.contains("Black Swan", ignoreCase = true) || normalized.contains("devil", ignoreCase = true) || normalized.contains("סיכונים")) {
+        return Triple("פרקליט השטן (Black Swan)", "בדיקת קיצון וסיכונים", SectionRole.DEVIL_ADVOCATE)
+    }
+    if (normalized.contains("מניפולטור") || normalized.contains("manipulator", ignoreCase = true)) {
+        return Triple("מניפולטור עליון", "הנדסת תודעה ופיתוי", SectionRole.MANIPULATOR)
+    }
+
+    val matchedAgent = agents.firstOrNull { agent ->
+        normalized.contains(agent.key, ignoreCase = true) ||
+                normalized.contains(agent.title.substringBefore(" ("), ignoreCase = true)
+    }
+
+    if (matchedAgent != null) {
+        val role = when (matchedAgent.key) {
+            "11_chairman" -> SectionRole.CHAIRMAN
+            "10_devil_advocate" -> SectionRole.DEVIL_ADVOCATE
+            "12_manipulator" -> SectionRole.MANIPULATOR
+            "01_machiavellian", "02_stoic", "03_shadow" -> SectionRole.PHILOSOPHER
+            else -> SectionRole.STRATEGIST
+        }
+        val tag = when (role) {
+            SectionRole.PHILOSOPHER -> "כוח, חוסן וצל"
+            SectionRole.STRATEGIST -> "אסטרטגיה ותמרון"
+            else -> "חבר מועצה"
+        }
+        return Triple(matchedAgent.title, tag, role)
+    }
+
+    return Triple(cleanMarkdownArtifacts(normalized), "עמדת מועצה", SectionRole.GENERAL)
+}
+
+private fun parseBoardOutput(rawResult: String, agents: List<AgentItem>): List<ParsedBoardSection> {
+    val trimmed = rawResult.trim()
+    if (trimmed.isEmpty()) return emptyList()
+
+    val isErrorResponse = (
+            trimmed.startsWith("שגיאה") ||
+                    trimmed.startsWith("Error", ignoreCase = true) ||
+                    trimmed.contains("API key not valid", ignoreCase = true) ||
+                    trimmed.contains("HTTP 4") ||
+                    trimmed.contains("HTTP 5")
+            ) && !trimmed.contains("【")
+
+    if (isErrorResponse) {
+        return listOf(
+            ParsedBoardSection(
+                id = "error_0",
+                displayTitle = "התראת מערכת / תקשורת",
+                roleLabel = "שגיאת ריצה",
+                role = SectionRole.ERROR,
+                priority = 0,
+                body = cleanMarkdownArtifacts(trimmed)
+            )
+        )
+    }
+
+    val headerRegex = Regex("【([^】]+)】")
+    val matches = headerRegex.findAll(trimmed).toList()
+
+    if (matches.isEmpty()) {
+        return listOf(
+            ParsedBoardSection(
+                id = "general_0",
+                displayTitle = "פרוטוקול מועצת הריבון",
+                roleLabel = "סיכום דיון",
+                role = SectionRole.GENERAL,
+                priority = 1,
+                body = cleanMarkdownArtifacts(trimmed)
+            )
+        )
+    }
+
+    val sections = mutableListOf<ParsedBoardSection>()
+
+    val prefixText = trimmed.substring(0, matches.first().range.first).trim()
+    if (prefixText.isNotEmpty()) {
+        sections.add(
+            ParsedBoardSection(
+                id = "intro_0",
+                displayTitle = "הגדרת המערכה",
+                roleLabel = "רקע",
+                role = SectionRole.GENERAL,
+                priority = 50,
+                body = cleanMarkdownArtifacts(prefixText)
+            )
+        )
+    }
+
+    matches.forEachIndexed { index, matchResult ->
+        val rawTitle = matchResult.groupValues[1]
+        val contentStart = matchResult.range.last + 1
+        val contentEnd = if (index + 1 < matches.size) matches[index + 1].range.first else trimmed.length
+        val content = cleanMarkdownArtifacts(trimmed.substring(contentStart, contentEnd))
+
+        if (content.isNotEmpty()) {
+            val (displayTitle, roleLabel, role) = resolveAgentMetadata(rawTitle, agents)
+            val priority = when (role) {
+                SectionRole.CHAIRMAN -> 1
+                SectionRole.DEVIL_ADVOCATE -> 2
+                SectionRole.MANIPULATOR -> 3
+                else -> 10 + index
+            }
+            sections.add(
+                ParsedBoardSection(
+                    id = "sec_${index}_${role.name}",
+                    displayTitle = displayTitle,
+                    roleLabel = roleLabel,
+                    role = role,
+                    priority = priority,
+                    body = content
+                )
+            )
+        }
+    }
+
+    return sections.sortedBy { it.priority }
+}
+
+private fun buildEmailSubject(turnNumber: Int, scenarioTitle: String): String {
+    val cleanTopic = scenarioTitle
+        .replace("\n", " ")
+        .trim()
+        .let { if (it.length > 55) it.take(52) + "..." else it }
+        .ifBlank { "דיון אסטרטגי" }
+    return "מועצת הריבון | סיבוב $turnNumber — $cleanTopic"
+}
+
+private fun buildEmailBody(
+    turnNumber: Int,
+    baseScenario: String,
+    turnContextNote: String,
+    sections: List<ParsedBoardSection>,
+    fallbackRaw: String
+): String {
+    return buildString {
+        appendLine("מועצת הריבון — סיכום סיבוב $turnNumber")
+        appendLine("========================================")
+        appendLine("תרחיש המערכה:")
+        appendLine(baseScenario.trim())
+        if (turnContextNote.isNotBlank() && turnNumber > 1) {
+            appendLine()
+            appendLine("עדכון שטח לסיבוב $turnNumber:")
+            appendLine(turnContextNote.trim())
+        }
+        appendLine("========================================")
+        appendLine()
+
+        if (sections.isEmpty()) {
+            appendLine(cleanMarkdownArtifacts(fallbackRaw))
+            return@buildString
+        }
+
+        val chairmanSections = sections.filter { it.role == SectionRole.CHAIRMAN }
+        val otherSections = sections.filter { it.role != SectionRole.CHAIRMAN }
+
+        if (chairmanSections.isNotEmpty()) {
+            chairmanSections.forEach { sec ->
+                appendLine("■ ${sec.displayTitle}")
+                appendLine("----------------------------------------")
+                appendLine(sec.body)
+                appendLine()
+            }
+        }
+
+        if (otherSections.isNotEmpty()) {
+            appendLine("עמדות חברי המועצה:")
+            appendLine("========================================")
+            otherSections.forEach { sec ->
+                appendLine()
+                appendLine("▸ ${sec.displayTitle} [${sec.roleLabel}]")
+                appendLine("----------------------------------------")
+                appendLine(sec.body)
+            }
+        }
+    }.trim()
+}
+
+private fun launchGmailCompose(
+    context: Context,
+    subject: String,
+    body: String,
+    onResultStatus: (String) -> Unit
+) {
+    val sendIntent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+        putExtra(Intent.EXTRA_TEXT, body)
+        setPackage("com.google.android.gm")
+    }
+
+    try {
+        context.startActivity(sendIntent)
+        onResultStatus("נפתח ב-Gmail (הזן כתובת נמען לשליחה)")
+    } catch (_: Exception) {
+        val fallbackIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, subject)
+            putExtra(Intent.EXTRA_TEXT, body)
+        }
+        try {
+            context.startActivity(Intent.createChooser(fallbackIntent, "שלח סיכום סבב במייל"))
+            onResultStatus("נפתח בורר אפליקציות המייל")
+        } catch (_: Exception) {
+            onResultStatus("לא נמצאה אפליקציית מייל מותקנת במכשיר")
+        }
+    }
+}
+
+@Composable
+private fun sideBarAccentColor(role: SectionRole): Color {
+    val isDark = isSystemInDarkTheme()
+    return when (role) {
+        SectionRole.CHAIRMAN -> if (isDark) Color(0xFFE5B852) else Color(0xFFC28A19)
+        SectionRole.DEVIL_ADVOCATE -> if (isDark) Color(0xFFE57373) else Color(0xFFC62828)
+        SectionRole.MANIPULATOR -> if (isDark) Color(0xFFBA8CE8) else Color(0xFF7B42BC)
+        SectionRole.STRATEGIST -> if (isDark) Color(0xFF64B5F6) else Color(0xFF1976D2)
+        SectionRole.PHILOSOPHER -> if (isDark) Color(0xFFB0B5A6) else Color(0xFF616758)
+        SectionRole.ERROR -> if (isDark) Color(0xFFFF6B6B) else Color(0xFFD32F2F)
+        SectionRole.GENERAL -> if (isDark) Color(0xFF90A4AE) else Color(0xFF546E7A)
+    }
+}
+
+@Composable
+private fun BoardSectionCard(section: ParsedBoardSection) {
+    val accentStripe = sideBarAccentColor(section.role)
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surface
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
+            // פס צד עדין כחציצה חזותית מימין לטקסט ב-RTL
+            Box(
+                modifier = Modifier
+                    .width(4.dp)
+                    .fillMaxHeight()
+                    .clip(RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
+                    .background(accentStripe)
+            )
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = accentStripe.copy(alpha = 0.14f)
+                    ) {
+                        Text(
+                            text = section.roleLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    Text(
+                        text = section.displayTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Right,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+
+                Divider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
+
+                Text(
+                    text = section.body,
+                    style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                    fontWeight = FontWeight.Normal,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Right,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
 
 private fun readImageAttachments(
     context: Context,
@@ -113,7 +459,9 @@ fun MainScreen(
     var rootScenario by remember { mutableStateOf("") }
     var lastChairmanVerdict by remember { mutableStateOf("") }
     var fieldFeedback by remember { mutableStateOf("") }
+    var currentTurnUpdateSummary by remember { mutableStateOf("") }
     var turnNumber by remember { mutableStateOf(1) }
+    val emailedTurns = remember { mutableStateMapOf<Int, Boolean>() }
 
     val coroutineScope = rememberCoroutineScope()
 
@@ -131,6 +479,8 @@ fun MainScreen(
             rootScenario = resumedMission.scenario
             lastChairmanVerdict = resumedMission.stateVector
             turnNumber = resumedMission.turnNumber + 1
+            currentTurnUpdateSummary = "המשך מערכה מיומן המבצעים"
+            emailedTurns.clear()
             scenario = resumedMission.scenario
             boardResult = resumedMission.lastProtocol.ifBlank { resumedMission.stateVector }
             statusMessage = "נטען מבצע: ${resumedMission.title} (ממשיך לסיבוב $turnNumber)"
@@ -578,7 +928,9 @@ fun MainScreen(
                     activeMissionId = null
                     rootScenario = effectiveScenario
                     lastChairmanVerdict = ""
+                    currentTurnUpdateSummary = ""
                     turnNumber = 1
+                    emailedTurns.clear()
                     val imagesToSend = selectedImageUris.toList()
 
                     executeBoardRun(
@@ -684,48 +1036,161 @@ fun MainScreen(
         }
 
         if (boardResult != null) {
+            val parsedSections = remember(boardResult) {
+                parseBoardOutput(boardResult!!, agents)
+            }
+            val baseScenarioForTurn = if (rootScenario.isNotBlank()) rootScenario else scenario
+            val isTurnEmailed = emailedTurns[turnNumber] == true
+
             AlertDialog(
                 onDismissRequest = { boardResult = null },
                 confirmButton = {
-                    Row(
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        TextButton(onClick = {
-                            clipboardManager.setText(AnnotatedString(boardResult!!))
-                            copyStatus = "הועתק ללוח בהצלחה!"
-                        }) {
-                            Text("📋 העתק ללוח")
+                        OutlinedButton(
+                            onClick = {
+                                val subject = buildEmailSubject(turnNumber, baseScenarioForTurn)
+                                val body = buildEmailBody(
+                                    turnNumber = turnNumber,
+                                    baseScenario = baseScenarioForTurn,
+                                    turnContextNote = currentTurnUpdateSummary,
+                                    sections = parsedSections,
+                                    fallbackRaw = boardResult!!
+                                )
+                                launchGmailCompose(
+                                    context = context,
+                                    subject = subject,
+                                    body = body,
+                                    onResultStatus = { msg ->
+                                        copyStatus = msg
+                                        emailedTurns[turnNumber] = true
+                                    }
+                                )
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Email,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isTurnEmailed) "שלח שוב ל-Gmail" else "שלח סבב ל-Gmail",
+                                style = MaterialTheme.typography.labelLarge,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
 
-                        TextButton(onClick = {
-                            boardResult = null
-                            copyStatus = ""
-                            turnNumber = 1
-                            activeMissionId = null
-                            rootScenario = ""
-                            lastChairmanVerdict = ""
-                        }) {
-                            Text("סיום קמפיין")
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            TextButton(onClick = {
+                                val cleanText = buildEmailBody(
+                                    turnNumber = turnNumber,
+                                    baseScenario = baseScenarioForTurn,
+                                    turnContextNote = currentTurnUpdateSummary,
+                                    sections = parsedSections,
+                                    fallbackRaw = boardResult!!
+                                )
+                                clipboardManager.setText(AnnotatedString(cleanText))
+                                copyStatus = "סיכום הסבב הועתק ללוח!"
+                            }) {
+                                Text(
+                                    text = "📋 העתק",
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+
+                            TextButton(onClick = {
+                                boardResult = null
+                                copyStatus = ""
+                                turnNumber = 1
+                                activeMissionId = null
+                                rootScenario = ""
+                                lastChairmanVerdict = ""
+                                currentTurnUpdateSummary = ""
+                                emailedTurns.clear()
+                            }) {
+                                Text(
+                                    text = "סיום",
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
                         }
                     }
                 },
                 title = {
-                    Column {
-                        Text(
-                            text = "🏛️ וורדיקט יו\"ר המועצה (סיבוב $turnNumber)",
-                            textAlign = TextAlign.Right,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (isTurnEmailed) {
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.secondaryContainer
+                                ) {
+                                    Text(
+                                        text = "✓ נפתח ב-Gmail",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+                                    )
+                                }
+                            } else {
+                                Spacer(modifier = Modifier.width(1.dp))
+                            }
+
+                            Text(
+                                text = "🏛️ דיון המועצה — סיבוב $turnNumber",
+                                textAlign = TextAlign.Right,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                        }
+
+                        if (turnNumber > 1 && currentTurnUpdateSummary.isNotBlank()) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "עדכון שטח לסיבוב: $currentTurnUpdateSummary",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    textAlign = TextAlign.Right,
+                                    maxLines = 2,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+
                         if (copyStatus.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(4.dp))
                             Text(
                                 text = copyStatus,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.secondary,
-                                textAlign = TextAlign.Right
+                                textAlign = TextAlign.Right,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
@@ -735,28 +1200,16 @@ fun MainScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(max = 520.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Card(
+                        LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f)
-                            )
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            LazyColumn(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                item {
-                                    Text(
-                                        text = boardResult!!,
-                                        textAlign = TextAlign.Right,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                }
+                            items(parsedSections, key = { it.id }) { section ->
+                                BoardSectionCard(section = section)
                             }
                         }
 
@@ -771,7 +1224,7 @@ fun MainScreen(
                                 textStyle = TextStyle(textAlign = TextAlign.Right),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(80.dp)
+                                    .height(76.dp)
                             )
 
                             Button(
@@ -800,6 +1253,7 @@ fun MainScreen(
                                     }
 
                                     turnNumber = nextTurn
+                                    currentTurnUpdateSummary = feedbackText
                                     val missionIdSnapshot = activeMissionId
                                     val selectedKeys = selectedAgents.filter { it.value }.keys.toList()
 
@@ -820,7 +1274,12 @@ fun MainScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)
                             ) {
-                                Text("🔄 המשך סיבוב מערכה (Turn הבא)")
+                                Text(
+                                    text = "🔄 המשך סיבוב מערכה (Turn הבא)",
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
