@@ -1,6 +1,5 @@
 package com.sovereign;
 
-import java.nio.charset.StandardCharsets;
 import java.util.*;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -9,25 +8,95 @@ import java.util.function.Consumer;
 
 public class SovereignEngine {
 
-    // שמירת וקטור המצב המבצעי האחרון (תמצית החלטת היו"ר) לטובת סיבובים עוקבים
     private static String lastOperationalState = null;
 
-    // תאימות לאחור לקריאה ישירה ללא קולבק
     public static String runBoard(String scenario, List<String> selectedKeys, String apiKey) {
-        return runBoard(scenario, selectedKeys, apiKey, status -> {});
+        return runBoard(scenario, selectedKeys, apiKey, Collections.emptyList(), status -> {});
     }
 
-    /**
-     * מריץ את מועצת הריבון בצורה אדברסרית מואצת (אופציה 3):
-     * 1. ריצה מקבילית מהירה של הסוכנים הנבחרים.
-     * 2. שילוב פרקליט השטן (אם נבחר).
-     * 3. סינתזה אדברסרית אכזרית של יו"ר המועצה עם שמירת וקטור מצב מבצעי אוטומטי.
-     */
     public static String runBoard(String scenario, List<String> selectedKeys, String apiKey, Consumer<String> statusCallback) {
+        return runBoard(scenario, selectedKeys, apiKey, Collections.emptyList(), statusCallback);
+    }
+
+    public static String runBoard(
+            String scenario,
+            List<String> selectedKeys,
+            String apiKey,
+            byte[] imageBytes,
+            String imageMimeType
+    ) {
+        List<GeminiClient.ImageAttachment> single = toSingleImageList(imageBytes, imageMimeType);
+        return runBoard(scenario, selectedKeys, apiKey, single, status -> {});
+    }
+
+    public static String runBoard(
+            String scenario,
+            List<String> selectedKeys,
+            String apiKey,
+            byte[] imageBytes,
+            String imageMimeType,
+            Consumer<String> statusCallback
+    ) {
+        List<GeminiClient.ImageAttachment> single = toSingleImageList(imageBytes, imageMimeType);
+        return runBoard(scenario, selectedKeys, apiKey, single, statusCallback);
+    }
+
+    public static String runBoardWithImages(
+            String scenario,
+            List<String> selectedKeys,
+            String apiKey,
+            List<GeminiClient.ImageAttachment> images,
+            Consumer<String> statusCallback
+    ) {
+        return runBoard(scenario, selectedKeys, apiKey, images, statusCallback);
+    }
+
+    private static List<GeminiClient.ImageAttachment> toSingleImageList(byte[] imageBytes, String imageMimeType) {
+        if (imageBytes == null || imageBytes.length == 0) {
+            return Collections.emptyList();
+        }
+        String resolvedMime = (imageMimeType == null || imageMimeType.isBlank()) ? "image/jpeg" : imageMimeType;
+        return Collections.singletonList(new GeminiClient.ImageAttachment(imageBytes, resolvedMime));
+    }
+
+    private static String callGeminiWithOptionalImages(
+            String prompt,
+            String apiKey,
+            List<GeminiClient.ImageAttachment> images
+    ) {
+        if (images != null && !images.isEmpty()) {
+            return GeminiClient.callGeminiWithImages(prompt, images, apiKey);
+        }
+        return GeminiClient.callGemini(prompt, apiKey);
+    }
+
+    public static String runBoard(
+            String scenario,
+            List<String> selectedKeys,
+            String apiKey,
+            List<GeminiClient.ImageAttachment> images,
+            Consumer<String> statusCallback
+    ) {
         try {
-            if (scenario == null || scenario.isBlank()) {
-                return "⚠️ שגיאה: התרחיש חייב להיות מלא.";
+            List<GeminiClient.ImageAttachment> validImages = new ArrayList<>();
+            if (images != null) {
+                for (GeminiClient.ImageAttachment img : images) {
+                    if (img != null && img.bytes != null && img.bytes.length > 0) {
+                        validImages.add(img);
+                    }
+                }
             }
+            boolean hasImages = !validImages.isEmpty();
+
+            if ((scenario == null || scenario.isBlank()) && !hasImages) {
+                return "⚠️ שגיאה: יש להזין תרחיש או לצרף תמונה/צילום מסך.";
+            }
+            String effectiveScenario = (scenario == null || scenario.isBlank())
+                    ? (validImages.size() > 1
+                    ? "נתח את התמונות/צילומי המסך המצורפים, השווה ביניהם והפק אסטרטגיית פעולה."
+                    : "נתח את התמונה/צילום המסך המצורף והפק אסטרטגיית פעולה.")
+                    : scenario;
+
             if (selectedKeys == null || selectedKeys.isEmpty()) {
                 return "⚠️ שגיאה: לא נבחרו סוכנים לדיון. אנא סמן סוכנים או בחר קומבינציה מהירה.";
             }
@@ -40,14 +109,20 @@ public class SovereignEngine {
             StringBuilder fullSessionLog = new StringBuilder();
             fullSessionLog.append("=== פרוטוקול מועצת הריבון (Sovereign Board) ===\n\n");
 
-            // אם יש וקטור מצב מבצעי מסיבוב קודם, נזריק אותו כבסיס מוצא נקי לפרוטוקול
             if (lastOperationalState != null && !lastOperationalState.isBlank()) {
-                fullSessionLog.append("【📌 וקטור מצב מבצעי קודם (Baseline)】\n").append(lastOperationalState).append("\n\n----------------------------------------\n\n");
+                fullSessionLog.append("【📌 וקטור מצב מבצעי קודם (Baseline)】\n")
+                        .append(lastOperationalState)
+                        .append("\n\n----------------------------------------\n\n");
             }
 
-            fullSessionLog.append("【התרחיש המרכזי הנוכחי】\n").append(scenario).append("\n\n----------------------------------------\n\n");
+            fullSessionLog.append("【התרחיש המרכזי הנוכחי】\n").append(effectiveScenario);
+            if (hasImages) {
+                fullSessionLog.append("\n[צורפו ")
+                        .append(validImages.size())
+                        .append(" תמונות / צילומי מסך לניתוח חזותי]");
+            }
+            fullSessionLog.append("\n\n----------------------------------------\n\n");
 
-            // הפרדה בין סוכני הדיון הרגילים לבין פרקליט השטן ויו"ר המועצה
             List<String> debateAgentKeys = new ArrayList<>();
             boolean hasDevil = false;
 
@@ -61,12 +136,13 @@ public class SovereignEngine {
                 }
             }
 
-            // יצירת Thread Pool ייעודי לריצה מקבילית מהירה של הסוכנים הנבחרים
             int threadCount = Math.max(1, debateAgentKeys.size());
             ExecutorService executor = Executors.newFixedThreadPool(threadCount);
             Map<String, CompletableFuture<String>> futures = new LinkedHashMap<>();
 
-            String startMsg = "⏳ שולח את " + debateAgentKeys.size() + " הסוכנים הנבחרים לניתוח מקבילי...";
+            String startMsg = hasImages
+                    ? "⏳ שולח את " + debateAgentKeys.size() + " הסוכנים לניתוח מקבילי כולל " + validImages.size() + " תמונות..."
+                    : "⏳ שולח את " + debateAgentKeys.size() + " הסוכנים הנבחרים לניתוח מקבילי...";
             System.out.println(startMsg);
             statusCallback.accept(startMsg);
 
@@ -77,15 +153,18 @@ public class SovereignEngine {
                 if (personaPrompt == null) continue;
 
                 CompletableFuture<String> future = CompletableFuture.supplyAsync(() -> {
-                    String prompt = personaPrompt + "\n\nהתרחיש/המצב הנוכחי להתמודדות:\n" + scenario +
-                            "\n\nהנחיה מחייבת: אל תציע עצות בטוחות או פשרות רכות. הצג תזה אגרסיבית, חדה ונטולת פשרות מתוך הפריזמה הקיצונית שלך.";
-                    return GeminiClient.callGemini(prompt, apiKey);
+                    String imageNote = hasImages
+                            ? "\nשים לב: צורפו " + validImages.size() + " תמונות/צילומי מסך. נתח כל פרט רלוונטי שמופיע בהן ושלב אותו בניתוח שלך."
+                            : "";
+                    String prompt = personaPrompt + "\n\nהתרחיש/המצב הנוכחי להתמודדות:\n" + effectiveScenario +
+                            imageNote +
+                            "\n\nהנחיה מחייבת: אל תציע עצות בטוחות או פשרות רכות. הצג תזה אגרסיבית, חדה, תמציתית (עד 180 מילים) ונטולת פשרות מתוך הפריזמה הקיצונית שלך.";
+                    return callGeminiWithOptionalImages(prompt, apiKey, validImages);
                 }, executor);
 
                 futures.put(agentKey, future);
             }
 
-            // המתנה לסיום כל הסוכנים במקביל
             CompletableFuture.allOf(futures.values().toArray(new CompletableFuture[0])).join();
             long endTime = System.currentTimeMillis();
             double durationSec = (endTime - startTime) / 1000.0;
@@ -99,27 +178,30 @@ public class SovereignEngine {
                 String agentKey = entry.getKey();
                 String response = entry.getValue().join();
                 individualAnalyses.put(agentKey, response);
-                fullSessionLog.append("【ניתוח סוכן: ").append(agentKey).append("】\n").append(response).append("\n\n----------------------------------------\n\n");
+                fullSessionLog.append("【ניתוח סוכן: ").append(agentKey).append("】\n")
+                        .append(response)
+                        .append("\n\n----------------------------------------\n\n");
             }
 
             executor.shutdown();
 
-            // אם פרקליט השטן נבחר - מפעילים אותו לניתוח סיכונים ועיוורון מערכתי
             if (hasDevil) {
                 String devilMsg = "⏳ מפעיל את פרקליט השטן (Black Swan Analysis)...";
                 System.out.println(devilMsg);
                 statusCallback.accept(devilMsg);
 
                 String devilPrompt = personas.get("10_devil_advocate") +
-                        "\n\nהתרחיש:\n" + scenario +
+                        "\n\nהתרחיש:\n" + effectiveScenario +
+                        (hasImages ? "\n[" + validImages.size() + " תמונות צורפו לניתוח — בחן גם סיכונים ואותות מוסתרים בתמונות]" : "") +
                         "\n\nלהלן ניתוחי חברי המועצה עד כה:\n" + individualAnalyses.toString() +
-                        "\n\nהנחיה מחייבת: קרע לגזרים את הנחות היסוד, חשוף את העיוורון המערכתי, ותקוף באכזריות את נקודות התורפה הסמויות.";
+                        "\n\nהנחיה מחייבת: קרע לגזרים את הנחות היסוד, חשוף את העיוורון המערכתי, ותקוף באכזריות את נקודות התורפה הסמויות (עד 180 מילים).";
 
-                String devilResponse = GeminiClient.callGemini(devilPrompt, apiKey);
-                fullSessionLog.append("【ניתוח סיכונים ו-Black Swan (פרקליט השטן)】\n").append(devilResponse).append("\n\n----------------------------------------\n\n");
+                String devilResponse = callGeminiWithOptionalImages(devilPrompt, apiKey, validImages);
+                fullSessionLog.append("【ניתוח סיכונים ו-Black Swan (פרקליט השטן)】\n")
+                        .append(devilResponse)
+                        .append("\n\n----------------------------------------\n\n");
             }
 
-            // סינתזה אדברסרית אבסולוטית של יו"ר המועצה
             String chairMsg = "⏳ מגבש החלטה סופית באמצעות יו\"ר המועצה (Adversarial Chairman Synthesis)...";
             System.out.println(chairMsg);
             statusCallback.accept(chairMsg);
@@ -129,7 +211,6 @@ public class SovereignEngine {
                 chairmanPromptContent = "אתה יו\"ר המועצה. תפקידך לבצע סינתזה אכזרית ונטולת פשרות.";
             }
 
-            // הנחיה אדברסרית מעוצבת ומובנית לקריאה נוחה בנייד
             String chairmanPrompt = chairmanPromptContent +
                     "\n\nהתרחיש המרכזי ונתוני הבסיס:\n" + fullSessionLog.toString() +
                     "\n\nהנחיה אדברסרית עליונה ליו\"ר:\n" +
@@ -137,18 +218,16 @@ public class SovereignEngine {
                     "2. חשוף את הסתירות וההתנגשויות החריפות ביותר בין קולות הסוכנים בחדר.\n" +
                     "3. תן בוקס למרכז המסה: גיבוש קו אופרטיבי אסימטרי אחד ויחיד שמשנה את כללי המשחק.\n" +
                     "4. ספק את הפלט במבנה נקי, מרווח ונוח לקריאה בסלולרי תחת הפורמט הבא, בלי להשתמש ברצף כוכביות אלא בסימנים הבאים:\n" +
-                    "📌 **סיכום מצב אסטרטגי:** [פסקת סיכום קצרה]\n\n" +
-                    "⚡ **האבחנה המרכזית:** [החולשה או ההזדמנות האמיתית]\n\n" +
-                    "🛑 **מה אסור לעשות בשום אופן:**\n• [נקודה 1]\n• [נקודה 2]\n\n" +
-                    "✅ **פקודות אופרטיביות מיידיות (עשה):**\n• [פעולה 1]\n• [פעולה 2]";
+                    "📌 סיכום מצב אסטרטגי: [פסקת סיכום קצרה]\n\n" +
+                    "⚡ האבחנה המרכזית: [החולשה או ההזדמנות האמיתית]\n\n" +
+                    "🛑 מה אסור לעשות בשום אופן:\n• [נקודה 1]\n• [נקודה 2]\n\n" +
+                    "✅ פקודות אופרטיביות מיידיות (עשה):\n• [פעולה 1]\n• [פעולה 2]";
 
-            String chairmanResponse = GeminiClient.callGemini(chairmanPrompt, apiKey);
+            String chairmanResponse = callGeminiWithOptionalImages(chairmanPrompt, apiKey, validImages);
             fullSessionLog.append("【החלטה אופרטיבית - יו\"ר המועצה】\n").append(chairmanResponse).append("\n");
 
-            // שמירת וקטור המצב המבצעי האוטומטי לסיבוב הבא
             lastOperationalState = chairmanResponse;
 
-            // שמירת הפרוטוקול המלא
             try {
                 String logFileName = SessionLogger.saveSession(fullSessionLog.toString());
                 if (logFileName != null) {

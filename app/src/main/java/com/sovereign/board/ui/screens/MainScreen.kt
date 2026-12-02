@@ -5,13 +5,19 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -24,10 +30,13 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.sovereign.GeminiClient
+import com.sovereign.SessionLogger
 import com.sovereign.SovereignEngine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.util.function.Consumer
 
 data class AgentItem(
     val key: String,
@@ -40,9 +49,51 @@ data class AgentItem(
     val wikiUrl: String = ""
 )
 
+private fun readImageAttachments(
+    context: Context,
+    uris: List<Uri>
+): List<GeminiClient.ImageAttachment> {
+    if (uris.isEmpty()) return emptyList()
+    val result = mutableListOf<GeminiClient.ImageAttachment>()
+    for (uri in uris) {
+        try {
+            val mime = context.contentResolver.getType(uri) ?: "image/jpeg"
+            val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            if (bytes != null && bytes.isNotEmpty()) {
+                result.add(GeminiClient.ImageAttachment(bytes, mime))
+            }
+        } catch (_: Exception) {
+            // דילוג על קובץ שלא ניתן לקריאה
+        }
+    }
+    return result
+}
+
+private fun invokeRunBoardWithImages(
+    promptPayload: String,
+    selectedKeys: List<String>,
+    apiKey: String,
+    images: List<GeminiClient.ImageAttachment>,
+    onLiveStatus: (String) -> Unit
+): String {
+    val callback = Consumer<String> { liveStatus -> onLiveStatus(liveStatus) }
+    return SovereignEngine.runBoardWithImages(
+        promptPayload,
+        selectedKeys,
+        apiKey,
+        images,
+        callback
+    )
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainScreen(onNavigateToSettings: () -> Unit) {
+fun MainScreen(
+    onNavigateToSettings: () -> Unit,
+    onNavigateToMissionLog: () -> Unit = {},
+    resumedMission: SessionLogger.MissionRecord? = null,
+    onResumedMissionConsumed: () -> Unit = {}
+) {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("sovereign_prefs", Context.MODE_PRIVATE) }
     val clipboardManager = LocalClipboardManager.current
@@ -50,18 +101,42 @@ fun MainScreen(onNavigateToSettings: () -> Unit) {
 
     var apiKey by remember { mutableStateOf(prefs.getString("api_key", "") ?: "") }
     var scenario by remember { mutableStateOf(prefs.getString("scenario", "") ?: "") }
+    var selectedImageUris by remember { mutableStateOf<List<Uri>>(emptyList()) }
     var statusMessage by remember { mutableStateOf("") }
     var activeInfoAgent by remember { mutableStateOf<AgentItem?>(null) }
     var boardResult by remember { mutableStateOf<String?>(null) }
     var isLoading by remember { mutableStateOf(false) }
     var copyStatus by remember { mutableStateOf("") }
 
-    // ניהול מצב משחק המלחמה (Campaign State)
-    var campaignHistory by remember { mutableStateOf("") }
+    // ניהול מצב מערכה מבוסס וקטור מצב של היו"ר (למניעת הצפה וחיתוך בסיבובים הבאים)
+    var activeMissionId by remember { mutableStateOf<String?>(null) }
+    var rootScenario by remember { mutableStateOf("") }
+    var lastChairmanVerdict by remember { mutableStateOf("") }
     var fieldFeedback by remember { mutableStateOf("") }
     var turnNumber by remember { mutableStateOf(1) }
 
     val coroutineScope = rememberCoroutineScope()
+
+    val multiImagePickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickMultipleVisualMedia(maxItems = 5)
+    ) { uris: List<Uri> ->
+        if (uris.isNotEmpty()) {
+            selectedImageUris = uris
+        }
+    }
+
+    LaunchedEffect(resumedMission) {
+        if (resumedMission != null) {
+            activeMissionId = resumedMission.id
+            rootScenario = resumedMission.scenario
+            lastChairmanVerdict = resumedMission.stateVector
+            turnNumber = resumedMission.turnNumber + 1
+            scenario = resumedMission.scenario
+            boardResult = resumedMission.lastProtocol.ifBlank { resumedMission.stateVector }
+            statusMessage = "נטען מבצע: ${resumedMission.title} (ממשיך לסיבוב $turnNumber)"
+            onResumedMissionConsumed()
+        }
+    }
 
     val agents = listOf(
         AgentItem(
@@ -171,7 +246,7 @@ fun MainScreen(onNavigateToSettings: () -> Unit) {
             quote = "הדיבייט נועד לשרת את ההכרעה, לא להחליף אותה. חתוך עכשיו.",
             description = "גיבוש שורה תחתונה חדה, אופרטיבית ונטולת פשרות.",
             whyChooseMe = "כי דיונים בלי החלטה הם בזבוז זמן. אני חותך את הרעש, ממזג את הקולות ונותן לך בוקס מדויק למרכז המסה.",
-            practicalDetails = "סינתזה אדברסרית אבסולوتית, ניסוח קו אופרטיבי יחיד ויצירת מתווה פעולה מדויק של עשה ואל תעשה.",
+            practicalDetails = "סינתזה אדברסרית אבסולוטית, ניסוח קו אופרטיבי יחיד ויצירת מתווה פעולה מדויק של עשה ואל תעשה.",
             wikiUrl = ""
         ),
         AgentItem(
@@ -194,6 +269,60 @@ fun MainScreen(onNavigateToSettings: () -> Unit) {
         }
     }
 
+    fun executeBoardRun(
+        promptPayload: String,
+        selectedKeys: List<String>,
+        missionIdForSave: String?,
+        scenarioForSave: String,
+        turnForSave: Int,
+        imageUris: List<Uri>,
+        initialStatus: String
+    ) {
+        isLoading = true
+        statusMessage = initialStatus
+
+        coroutineScope.launch(Dispatchers.IO) {
+            try {
+                val imageAttachments = readImageAttachments(context, imageUris)
+                val result = invokeRunBoardWithImages(
+                    promptPayload = promptPayload,
+                    selectedKeys = selectedKeys,
+                    apiKey = apiKey,
+                    images = imageAttachments,
+                    onLiveStatus = { liveStatus ->
+                        mainHandler.post {
+                            statusMessage = liveStatus
+                        }
+                    }
+                )
+                val verdict = SessionLogger.extractChairmanVerdict(result)
+                val saved = SessionLogger.saveOrUpdateMission(
+                    context,
+                    missionIdForSave,
+                    scenarioForSave,
+                    turnForSave,
+                    result
+                )
+                withContext(Dispatchers.Main) {
+                    if (saved != null) {
+                        activeMissionId = saved.id
+                    }
+                    lastChairmanVerdict = verdict
+                    boardResult = result
+                    selectedImageUris = emptyList()
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    statusMessage = "שגיאה בריצה: ${e.message}"
+                }
+            } finally {
+                withContext(Dispatchers.Main) {
+                    isLoading = false
+                }
+            }
+        }
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -203,11 +332,19 @@ fun MainScreen(onNavigateToSettings: () -> Unit) {
                     }
                 },
                 navigationIcon = {
-                    IconButton(onClick = onNavigateToSettings) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = "הגדרות ופרופיל אישי"
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(onClick = onNavigateToSettings) {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = "הגדרות ופרופיל אישי"
+                            )
+                        }
+                        IconButton(onClick = onNavigateToMissionLog) {
+                            Icon(
+                                imageVector = Icons.Default.List,
+                                contentDescription = "יומן מבצעים היסטורי"
+                            )
+                        }
                     }
                 }
             )
@@ -244,6 +381,45 @@ fun MainScreen(onNavigateToSettings: () -> Unit) {
                     .fillMaxWidth()
                     .height(100.dp)
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedButton(
+                    onClick = {
+                        multiImagePickerLauncher.launch(
+                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                        )
+                    },
+                    enabled = !isLoading
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        if (selectedImageUris.isEmpty()) "צרף תמונות / צילומי מסך"
+                        else "החלף תמונות (${selectedImageUris.size})"
+                    )
+                }
+
+                if (selectedImageUris.isNotEmpty()) {
+                    AssistChip(
+                        onClick = { selectedImageUris = emptyList() },
+                        label = { Text("${selectedImageUris.size} תמונות מצורפות") },
+                        trailingIcon = {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "הסר תמונות",
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    )
+                }
+            }
 
             Text(
                 text = "קומבינציות אסטרטגיות מהירות:",
@@ -355,7 +531,6 @@ fun MainScreen(onNavigateToSettings: () -> Unit) {
                 }
             }
 
-            // שורת עדכון סטטוס עם רקע בולט ומודגש
             if (statusMessage.isNotEmpty()) {
                 Card(
                     modifier = Modifier.fillMaxWidth(),
@@ -378,8 +553,9 @@ fun MainScreen(onNavigateToSettings: () -> Unit) {
 
             Button(
                 onClick = {
-                    if (apiKey.isBlank() || scenario.isBlank()) {
-                        statusMessage = "נא להזין מפתח API ותרחיש."
+                    val hasImages = selectedImageUris.isNotEmpty()
+                    if (apiKey.isBlank() || (scenario.isBlank() && !hasImages)) {
+                        statusMessage = "נא להזין מפתח API ותרחיש או לצרף תמונה/צילום מסך."
                         return@Button
                     }
 
@@ -389,32 +565,31 @@ fun MainScreen(onNavigateToSettings: () -> Unit) {
                         return@Button
                     }
 
-                    turnNumber = 1
-                    campaignHistory = scenario
-                    isLoading = true
-                    statusMessage = "מפעיל את מועצת הריבון (סיבוב 1)..."
-
-                    val currentHistory = campaignHistory
-                    coroutineScope.launch(Dispatchers.IO) {
-                        try {
-                            val result = SovereignEngine.runBoard(currentHistory, selectedKeys, apiKey) { liveStatus ->
-                                mainHandler.post {
-                                    statusMessage = liveStatus
-                                }
-                            }
-                            withContext(Dispatchers.Main) {
-                                boardResult = result
-                            }
-                        } catch (e: Exception) {
-                            withContext(Dispatchers.Main) {
-                                statusMessage = "שגיאה בריצה: ${e.message}"
-                            }
-                        } finally {
-                            withContext(Dispatchers.Main) {
-                                isLoading = false
-                            }
+                    val effectiveScenario = if (scenario.isBlank()) {
+                        if (selectedImageUris.size > 1) {
+                            "נתח את התמונות/צילומי המסך המצורפים, השווה ביניהם והפק אסטרטגיית פעולה."
+                        } else {
+                            "נתח את התמונה/צילום המסך המצורף והפק אסטרטגיית פעולה."
                         }
+                    } else {
+                        scenario
                     }
+
+                    activeMissionId = null
+                    rootScenario = effectiveScenario
+                    lastChairmanVerdict = ""
+                    turnNumber = 1
+                    val imagesToSend = selectedImageUris.toList()
+
+                    executeBoardRun(
+                        promptPayload = effectiveScenario,
+                        selectedKeys = selectedKeys,
+                        missionIdForSave = null,
+                        scenarioForSave = effectiveScenario,
+                        turnForSave = 1,
+                        imageUris = imagesToSend,
+                        initialStatus = "מפעיל את מועצת הריבון (סיבוב 1)..."
+                    )
                 },
                 enabled = !isLoading,
                 modifier = Modifier.fillMaxWidth()
@@ -423,7 +598,6 @@ fun MainScreen(onNavigateToSettings: () -> Unit) {
             }
         }
 
-        // חלון מידע קופץ (Dialog) בלחיצה על סימן הקריאה
         if (activeInfoAgent != null) {
             AlertDialog(
                 onDismissRequest = { activeInfoAgent = null },
@@ -492,7 +666,6 @@ fun MainScreen(onNavigateToSettings: () -> Unit) {
                             style = MaterialTheme.typography.bodySmall
                         )
 
-                        // הצגת כפתור ויקיפדיה רק אם קיים קישור פעיל לדמות
                         if (activeInfoAgent!!.wikiUrl.isNotBlank()) {
                             Spacer(modifier = Modifier.height(8.dp))
                             TextButton(
@@ -510,7 +683,6 @@ fun MainScreen(onNavigateToSettings: () -> Unit) {
             )
         }
 
-        // חלון תוצאת יו"ר המועצה (כולל כפתור העתקה ואפשרות להמשך סיבוב - משחק מלחמה)
         if (boardResult != null) {
             AlertDialog(
                 onDismissRequest = { boardResult = null },
@@ -531,7 +703,9 @@ fun MainScreen(onNavigateToSettings: () -> Unit) {
                             boardResult = null
                             copyStatus = ""
                             turnNumber = 1
-                            campaignHistory = ""
+                            activeMissionId = null
+                            rootScenario = ""
+                            lastChairmanVerdict = ""
                         }) {
                             Text("סיום קמפיין")
                         }
@@ -604,37 +778,44 @@ fun MainScreen(onNavigateToSettings: () -> Unit) {
                                 onClick = {
                                     if (fieldFeedback.isBlank()) return@Button
 
-                                    campaignHistory = "$campaignHistory\n\n=== תגובת השטח לסיבוב $turnNumber ===\n$fieldFeedback\n\n=== וורדיקט יו\"ר המועצה ===\n$boardResult"
-                                    turnNumber++
-                                    val currentHistory = campaignHistory
+                                    val currentVerdict = if (lastChairmanVerdict.isNotBlank()) {
+                                        lastChairmanVerdict
+                                    } else {
+                                        SessionLogger.extractChairmanVerdict(boardResult!!)
+                                    }
+
+                                    val baseScenario = if (rootScenario.isNotBlank()) rootScenario else scenario
+                                    val nextTurn = turnNumber + 1
+                                    val feedbackText = fieldFeedback.trim()
+
+                                    // מזריקים לסיבוב הבא רק את תמצית וקטור המצב של היו"ר + עדכון השטח החדש (ללא הפלט הגולמי המלא)
+                                    val compactNextPayload = buildString {
+                                        append("תרחיש בסיס: ").append(baseScenario)
+                                        if (currentVerdict.isNotBlank()) {
+                                            append("\n\nתמצית החלטת יו\"ר קודמת (סיבוב ").append(turnNumber).append("):\n")
+                                            append(currentVerdict)
+                                        }
+                                        append("\n\nהתפתחות ועדכון מהשטח לסיבוב ").append(nextTurn).append(":\n")
+                                        append(feedbackText)
+                                    }
+
+                                    turnNumber = nextTurn
+                                    val missionIdSnapshot = activeMissionId
                                     val selectedKeys = selectedAgents.filter { it.value }.keys.toList()
 
                                     boardResult = null
                                     fieldFeedback = ""
                                     copyStatus = ""
-                                    isLoading = true
-                                    statusMessage = "מפעיל את סיבוב $turnNumber של המערכה..."
 
-                                    coroutineScope.launch(Dispatchers.IO) {
-                                        try {
-                                            val result = SovereignEngine.runBoard(currentHistory, selectedKeys, apiKey) { liveStatus ->
-                                                mainHandler.post {
-                                                    statusMessage = liveStatus
-                                                }
-                                            }
-                                            withContext(Dispatchers.Main) {
-                                                boardResult = result
-                                            }
-                                        } catch (e: Exception) {
-                                            withContext(Dispatchers.Main) {
-                                                statusMessage = "שגיאה בריצה: ${e.message}"
-                                            }
-                                        } finally {
-                                            withContext(Dispatchers.Main) {
-                                                isLoading = false
-                                            }
-                                        }
-                                    }
+                                    executeBoardRun(
+                                        promptPayload = compactNextPayload,
+                                        selectedKeys = selectedKeys,
+                                        missionIdForSave = missionIdSnapshot,
+                                        scenarioForSave = baseScenario,
+                                        turnForSave = nextTurn,
+                                        imageUris = emptyList(),
+                                        initialStatus = "מפעיל את סיבוב $nextTurn של המערכה..."
+                                    )
                                 },
                                 modifier = Modifier.fillMaxWidth(),
                                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary)

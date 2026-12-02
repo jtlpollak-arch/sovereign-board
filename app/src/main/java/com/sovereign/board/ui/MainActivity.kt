@@ -10,7 +10,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import com.sovereign.SessionLogger
 import com.sovereign.board.ui.screens.MainScreen
+import com.sovereign.board.ui.screens.MissionLogScreen
 import com.sovereign.settings.SettingsScreen
 import com.sovereign.settings.PersonaQuizScreen
 
@@ -23,13 +25,25 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    // ניהול מצב המסכים (State Machine פשוט ונקי)
                     var currentScreen by remember { mutableStateOf<Screen>(Screen.Main) }
+                    var resumedMission by remember { mutableStateOf<SessionLogger.MissionRecord?>(null) }
 
                     when (currentScreen) {
                         is Screen.Main -> {
                             MainScreen(
-                                onNavigateToSettings = { currentScreen = Screen.Settings }
+                                onNavigateToSettings = { currentScreen = Screen.Settings },
+                                onNavigateToMissionLog = { currentScreen = Screen.MissionLog },
+                                resumedMission = resumedMission,
+                                onResumedMissionConsumed = { resumedMission = null }
+                            )
+                        }
+                        is Screen.MissionLog -> {
+                            MissionLogScreen(
+                                onBack = { currentScreen = Screen.Main },
+                                onResumeMission = { mission ->
+                                    resumedMission = mission
+                                    currentScreen = Screen.Main
+                                }
                             )
                         }
                         is Screen.Settings -> {
@@ -50,9 +64,9 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-// הגדרת מסכי האפליקציה בניווט
 sealed class Screen {
     object Main : Screen()
+    object MissionLog : Screen()
     object Settings : Screen()
     object Quiz : Screen()
 }
